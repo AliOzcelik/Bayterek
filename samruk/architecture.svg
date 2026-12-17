@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="background:#fff;color:#14110f" viewBox="0 0 1260 870" role="img" aria-label="Architecture in five lanes. Camera node: ESP32-CAM sends JPEG frames over WebSocket. Ingest: WebSocket server, Detector interface, Python backup backend. Detection: C++ core running YOLO26n and SCRFD on the Hailo-10H. Tracking and faces: tracks, quality gate, ArcFace on CPU, gallery match feeding identity back to tracks. Outputs: MQTT, SQLite, SSD, FastAPI and the HTML dashboard. A control loop extends or ends the camera burst, and the camera pulls OTA updates from FastAPI before sleeping." xmlns:c2pa="http://c2pa.org/manifest">
+<style>.lane{fill:#f3f4f8}.h{font:600 13px Inter,Arial,sans-serif;fill:#5b5f6b}.pi{fill:none;stroke:#14110f;stroke-width:1.2}.bx{fill:#fff;stroke:#b9bdc8;stroke-width:1.3}.bx.dash{stroke:#5b5f6b;stroke-dasharray:5 4}.hl{fill:#fff;stroke:#1d2bd8;stroke-width:2}.t{font:600 14px Inter,Arial,sans-serif;fill:#14110f}.s{font:400 12.5px Inter,Arial,sans-serif;fill:#5b5f6b}.l{font:400 12px Inter,Arial,sans-serif;fill:#14110f}.la{font:600 12px Inter,Arial,sans-serif;fill:#1d2bd8}.acf{fill:#1d2bd8}.ln{stroke:#14110f;stroke-width:1.4;fill:none}.ac{stroke:#1d2bd8}.dash{stroke-dasharray:5 4}</style><defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="acf"/></marker>
+</defs>
+
+<!-- lanes -->
+<rect class="lane" x="10" y="48" width="220" height="530" rx="8"/>
+<text class="h" x="22" y="68">Camera node</text>
+<rect class="pi" x="290" y="20" width="950" height="670" rx="12"/>
+<text class="t" x="304" y="40">Raspberry Pi 5 16 GB · Pi OS Trixie · hailo-h10-all · one systemd service</text>
+<rect class="lane" x="300" y="48" width="210" height="632" rx="8"/>
+<text class="h" x="312" y="68">Ingest (Python)</text>
+<rect class="lane" x="530" y="48" width="230" height="632" rx="8"/>
+<text class="h" x="542" y="68">Detection (C++ + Hailo)</text>
+<rect class="lane" x="780" y="48" width="230" height="632" rx="8"/>
+<text class="h" x="792" y="68">Tracking + faces</text>
+<rect class="lane" x="1030" y="48" width="200" height="632" rx="8"/>
+<text class="h" x="1042" y="68">Outputs</text>
+
+<!-- ESP32-CAM -->
+<rect class="hl" x="20" y="100" width="200" height="460" rx="8"/>
+<text class="t" x="34" y="128">ESP32-CAM (battery)</text>
+<text class="s" x="34" y="156">OV2640 camera</text>
+<text class="s" x="34" y="176">HD 1280×720 · ~10 fps</text>
+<text class="s" x="34" y="204">PIR AM312 → GPIO13 wake</text>
+<text class="s" x="34" y="224">deep sleep · camera PWDN</text>
+<text class="s" x="34" y="244">drop first 2–3 frames</text>
+<text class="s" x="34" y="272">18650 + low-Iq regulator</text>
+<text class="s" x="34" y="292">battery ADC → header</text>
+<text class="s" x="34" y="320">static IP · fixed channel</text>
+<text class="s" x="34" y="340">watchdog · reconnect</text>
+<text class="s" x="34" y="368">ESP-IDF + Arduino</text>
+<text class="s" x="34" y="388">PlatformIO</text>
+<text class="s" x="34" y="408">OTA A/B + rollback</text>
+<text class="s" x="34" y="540">2.4 GHz Wi-Fi, home router</text>
+
+<!-- A WebSocket server -->
+<rect class="bx" x="310" y="100" width="190" height="90" rx="6"/>
+<text class="t" x="322" y="126">WebSocket server</text>
+<text class="s" x="322" y="148">asyncio · burst controller</text>
+<text class="s" x="322" y="168">latest-frame buffer</text>
+<line class="ln" x1="220" y1="125" x2="308" y2="125" marker-end="url(#ar)"/>
+<text class="l" x="230" y="117">JPEG frames</text>
+<line class="ln ac dash" x1="308" y1="165" x2="222" y2="165" marker-end="url(#aa)"/>
+<text class="la" x="228" y="183">extend /</text><text class="la" x="228" y="198">sleep</text>
+
+<!-- B Detector interface -->
+<rect class="bx" x="310" y="240" width="190" height="90" rx="6"/>
+<text class="t" x="322" y="266">Detector.infer(jpeg)</text>
+<text class="s" x="322" y="288">→ objects + faces</text>
+<text class="s" x="322" y="308">backend set by config</text>
+<line class="ln" x1="405" y1="190" x2="405" y2="238" marker-end="url(#ar)"/>
+
+<!-- D Python backup -->
+<rect class="bx dash" x="310" y="400" width="190" height="80" rx="6"/>
+<text class="t" x="322" y="426">Python backend</text>
+<text class="s" x="322" y="448">hailo_platform API</text>
+<text class="s" x="322" y="468">backup, same output</text>
+<line class="ln dash" x1="405" y1="330" x2="405" y2="398" marker-end="url(#ar)"/>
+<text class="l" x="413" y="370">fallback</text>
+
+<!-- C C++ core -->
+<rect class="hl" x="540" y="100" width="210" height="230" rx="6"/>
+<text class="t" x="552" y="126">C++ core (pybind11)</text>
+<text class="s" x="552" y="152">1 JPEG decode (HD)</text>
+<text class="s" x="552" y="174">2 downscale + letterbox 640</text>
+<text class="s" x="552" y="196">3 HailoRT async, 2 models</text>
+<text class="s" x="552" y="218">4 YOLO26 decode</text>
+<text class="s" x="552" y="240">5 SCRFD decode + NMS</text>
+<text class="s" x="552" y="262">6 un-letterbox → HD</text>
+<text class="la" x="552" y="314">primary backend</text>
+<line class="ln" x1="500" y1="285" x2="538" y2="285" marker-end="url(#ar)"/>
+
+<!-- E Hailo -->
+<rect class="hl" x="540" y="400" width="210" height="110" rx="6"/>
+<text class="t" x="552" y="426">AI HAT+ 2 · Hailo-10H</text>
+<text class="s" x="552" y="448">model scheduler (VDevice)</text>
+<text class="s" x="552" y="468">yolo26n.hef</text>
+<text class="s" x="552" y="488">scrfd_2.5g.hef</text>
+<line class="ln" x1="645" y1="330" x2="645" y2="398" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<text class="l" x="653" y="370">PCIe</text>
+<line class="ln dash" x1="500" y1="440" x2="538" y2="440" marker-end="url(#ar)"/>
+
+<!-- F Tracks -->
+<rect class="bx" x="790" y="100" width="210" height="150" rx="6"/>
+<text class="t" x="802" y="126">Tracks</text>
+<text class="s" x="802" y="150">conf ≥ 0.4 · class allow-list</text>
+<text class="s" x="802" y="170">ByteTrack IDs</text>
+<text class="s" x="802" y="190">3-of-5 confirmation</text>
+<text class="s" x="802" y="210">face → person link</text>
+<text class="s" x="802" y="230">new → collecting → identified</text>
+<line class="ln" x1="750" y1="175" x2="788" y2="175" marker-end="url(#ar)"/>
+<text class="l" x="756" y="167">dets</text>
+
+<!-- G Quality gate -->
+<rect class="bx" x="790" y="300" width="210" height="80" rx="6"/>
+<text class="t" x="802" y="326">Quality gate + align</text>
+<text class="s" x="802" y="348">size · yaw · blur · top-K 3–5</text>
+<text class="s" x="802" y="368">norm_crop 112 from HD</text>
+<line class="ln" x1="895" y1="250" x2="895" y2="298" marker-end="url(#ar)"/>
+<text class="l" x="903" y="279">face crops</text>
+
+<!-- H ArcFace -->
+<rect class="bx" x="790" y="430" width="210" height="80" rx="6"/>
+<text class="t" x="802" y="456">ArcFace (CPU)</text>
+<text class="s" x="802" y="478">ONNX Runtime · 2–3 threads</text>
+<text class="s" x="802" y="498">worker + small queue</text>
+<line class="ln" x1="895" y1="380" x2="895" y2="428" marker-end="url(#ar)"/>
+<text class="l" x="903" y="409">112×112</text>
+
+<!-- I Gallery -->
+<rect class="bx" x="790" y="560" width="210" height="80" rx="6"/>
+<text class="t" x="802" y="586">Gallery match</text>
+<text class="s" x="802" y="608">cosine · threshold + margin</text>
+<text class="s" x="802" y="628">vote per track</text>
+<line class="ln" x1="895" y1="510" x2="895" y2="558" marker-end="url(#ar)"/>
+<text class="l" x="903" y="539">512-d</text>
+<polyline class="ln dash" points="790,600 770,600 770,215 788,215" marker-end="url(#ar)"/>
+<text class="l" x="762" y="596" text-anchor="end">identity → track</text>
+
+<!-- burst control loop -->
+<polyline class="ln ac dash" points="895,100 895,86 405,86 405,98" marker-end="url(#aa)"/>
+<text class="la" x="420" y="81">track alive or face collecting → extend (cap 30 s) · none 2 s → sleep</text>
+
+<!-- outputs bus -->
+<line class="ln" x1="1000" y1="175" x2="1020" y2="175"/>
+<line class="ln" x1="1000" y1="600" x2="1020" y2="600"/>
+<line class="ln" x1="1020" y1="135" x2="1020" y2="600"/>
+<line class="ln" x1="1020" y1="135" x2="1038" y2="135" marker-end="url(#ar)"/>
+<line class="ln" x1="1020" y1="245" x2="1038" y2="245" marker-end="url(#ar)"/>
+<line class="ln" x1="1020" y1="360" x2="1038" y2="360" marker-end="url(#ar)"/>
+
+<rect class="bx" x="1040" y="100" width="180" height="70" rx="6"/>
+<text class="t" x="1052" y="126">Mosquitto MQTT</text>
+<text class="s" x="1052" y="148">object + identity events</text>
+<rect class="bx" x="1040" y="210" width="180" height="70" rx="6"/>
+<text class="t" x="1052" y="236">SQLite</text>
+<text class="s" x="1052" y="258">events · tracks · gallery</text>
+<rect class="bx" x="1040" y="320" width="180" height="80" rx="6"/>
+<text class="t" x="1052" y="346">USB SSD</text>
+<text class="s" x="1052" y="368">best frames + face crops</text>
+<text class="s" x="1052" y="388">deleted after 48 h</text>
+<rect class="hl" x="1040" y="460" width="180" height="110" rx="6"/>
+<text class="t" x="1052" y="486">FastAPI</text>
+<text class="s" x="1052" y="508">REST history + SSE live</text>
+<text class="s" x="1052" y="528">enrollment</text>
+<text class="s" x="1052" y="548">48 h cleanup · OTA files</text>
+<line class="ln" x1="1130" y1="400" x2="1130" y2="458" marker-end="url(#ar)"/>
+<text class="l" x="1138" y="434">reads</text>
+
+<!-- dashboard -->
+<rect class="bx" x="1040" y="720" width="150" height="70" rx="6"/>
+<text class="t" x="1052" y="746">HTML dashboard</text>
+<text class="s" x="1052" y="768">live · history · enroll</text>
+<line class="ln" x1="1110" y1="570" x2="1110" y2="718" marker-end="url(#ar)"/>
+<text class="l" x="1118" y="710">REST + SSE</text>
+
+<!-- OTA -->
+<polyline class="ln ac dash" points="1205,570 1205,830 120,830 120,562" marker-end="url(#aa)"/>
+<text class="la" x="134" y="852">pull OTA before sleep: version check → firmware.bin · first flash via ESP32-CAM-MB over USB</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo2NjQ0ZjhhZS01NGE4LTQ1NjgtOTIzMC1iZDdhMWI0YzcwMTAAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaAdMszqNpnxVcplT/xu/0+AAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpmZTNjYmY3Mi1jN2FhLTQ5ZjAtYmYwMC05YWNiNjkzZTc2ODRscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoFwGTgczyYDb1d5I7x8UPtgAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggQa7LqllO+fbLrIy+5N0G2pXcu9gUo4kkkfx93F2TD8ukZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaLDrNX/EcTklNy6d7o01DPYAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIIk/8e0epyHWLT565WJh1au3LZ6qZzMcRJHy3vnCff3BZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GSdnZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjY2NDRmOGFlLTU0YTgtNDU2OC05MjMwLWJkN2ExYjRjNzAxMC9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmUxYmUxMWNiLTJkYzQtNDMxZC1iZDcwLTNiM2EwMmMzNTU0MnJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCBBrsuqWU759susjL7k3Qbaldy72BSjiSSR/H3cXZMPy6JjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFgg+BCBIGPaSZcV8ZuKQwD79i7ZIXb5uI6sYKOYt3buekOiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFgg/JPzH0ORxb9eLIdZl854e6i9wqskMoNqxYnDAimCl2p0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQKY7ZQng3ndejV2gF1hLXiN58+YWrbZRavNyrHkKWzVoZCncBLUcfSETGiKNTN3uUHxE6K4qvgtbnMHe4uqvntI=</c2pa:manifest></metadata></svg>
