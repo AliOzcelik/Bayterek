@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bayterek: ESP32-CAM to Hailo-10H object detection</title>
+<meta name="claude:search" content="Architecture diagram for a battery-powered ESP32-CAM that wakes on motion and streams JPEG frames over WebSocket to a Raspberry Pi 5 with a Hailo-10H accelerator running YOLO26n object detection. Shows the data path, burst control loop, outputs to MQTT, SQLite, SSD storage and a FastAPI dashboard, plus the list of design decisions. A system design document with a block diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#ecebf3);--mut:light-dark(#5b5f6b,#9a9db0);--ac:light-dark(#1d2bd8,#8d97ff);--card:light-dark(#f4f5f8,#171a2b);--line:light-dark(#d7d9e0,#2a2e45)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:28px 20px 60px}
+h1{font:500 clamp(30px,4.5vw,46px)/1.08 Spectral,Georgia,serif;margin:0 0 10px}
+h2{font:500 26px/1.15 Spectral,Georgia,serif;margin:44px 0 12px}
+p.lead{max-width:70ch;color:var(--mut);margin:0 0 22px}
+figure{margin:0;border-top:3px solid var(--ac);padding-top:16px}
+figcaption{color:var(--mut);font-size:14px;margin-top:10px;max-width:80ch}
+svg{width:100%;height:auto;display:block;color:var(--ink)}
+.bx{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+.ac{stroke:var(--ac)!important}.acf{fill:var(--ac)}
+.hl{fill:var(--card);stroke:var(--ac);stroke-width:2}
+.pi{fill:none;stroke:currentColor;stroke-width:1.2;stroke-dasharray:2 0}
+.ln{stroke:currentColor;stroke-width:1.4;fill:none}
+.dash{stroke-dasharray:5 4}
+.t{font:600 13px Inter,sans-serif;fill:currentColor}
+.s{font:400 11.5px Inter,sans-serif;fill:var(--mut)}
+.l{font:400 11px Inter,sans-serif;fill:currentColor}
+.la{font:600 11px Inter,sans-serif;fill:var(--ac)}
+.steps{display:grid;gap:8px;max-width:900px}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;align-items:center}
+.bar{background:var(--card);border-left:4px solid var(--ac);padding:8px 12px;border-radius:4px}
+.row b{font-size:14px;color:var(--mut);font-weight:600}
+table{border-collapse:collapse;width:100%;max-width:1000px;font-size:15px}
+td,th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:13px}
+td:first-child{font-weight:600}
+h3{font:600 18px/1.3 Inter,sans-serif;margin:30px 0 8px}main ul,main ol{max-width:80ch}main hr{border:0;border-top:1px solid var(--line);margin:36px 0}.scroll{margin:12px 0}code{font-size:.92em;background:var(--card);padding:1px 4px;border-radius:3px}a{color:var(--ac)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body><main>
+<h1>A motion-woken camera, one Pi, one Hailo-10H</h1>
+<p class="lead" style="margin-bottom:6px"><b>Project:</b> Bayterek · <b>Status:</b> design complete (2026-12-17)</p>
+<p class="lead">The ESP32-CAM sleeps until the PIR sensor fires, then pushes JPEG frames over WebSocket. The Pi runs YOLO26n on the Hailo-10H through a C++ core, confirms and tracks people, and decides how long the camera stays awake. Events go to MQTT and SQLite, best frames go to the SSD, and a FastAPI dashboard shows both.</p>
+
+<h2 style="margin-top:28px">1. Architecture</h2>
+<figure>
+<svg viewBox="0 0 1200 610" role="img" aria-label="Data flows from the ESP32-CAM over WebSocket into a Python asyncio process on the Pi, through a C++ detector core to the Hailo-10H, then through tracking and confirmation to MQTT, SQLite, SSD and a FastAPI dashboard; a feedback loop tells the camera to extend or sleep, and the camera pulls firmware updates from FastAPI before sleeping.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="acf"/></marker>
+</defs>
+
+<!-- ESP32-CAM -->
+<rect class="hl" x="20" y="80" width="200" height="340" rx="8"/>
+<text class="t" x="36" y="108">ESP32-CAM (battery)</text>
+<text class="s" x="36" y="136">OV2640 · VGA · JPEG q10–12</text>
+<text class="s" x="36" y="160">PIR AM312 → GPIO13 wake</text>
+<text class="s" x="36" y="184">18650 + low-Iq regulator</text>
+<text class="s" x="36" y="208">battery ADC → frame header</text>
+<text class="s" x="36" y="232">deep sleep · camera PWDN</text>
+<text class="s" x="36" y="256">static IP · fixed channel</text>
+<text class="s" x="36" y="280">drop first 2–3 frames (AE)</text>
+<text class="s" x="36" y="304">watchdog · reconnect backoff</text>
+<text class="s" x="36" y="328">ESP-IDF + Arduino · PlatformIO</text>
+<text class="s" x="36" y="352">OTA A/B slots + rollback</text>
+<text class="s" x="36" y="400">2.4 GHz Wi-Fi, home router</text>
+
+<!-- links ESP <-> Pi -->
+<line class="ln" x1="220" y1="112" x2="348" y2="112" marker-end="url(#ar)"/>
+<text class="l" x="228" y="104">frames: hdr + JPEG</text>
+<line class="ln ac dash" x1="348" y1="150" x2="222" y2="150" marker-end="url(#aa)"/>
+<text class="la" x="228" y="168">extend / sleep / cfg</text>
+
+<!-- Pi box -->
+<rect class="pi" x="330" y="20" width="850" height="480" rx="10"/>
+<text class="t" x="346" y="42">Raspberry Pi 5 16 GB · Pi OS Trixie · hailo-h10-all · one systemd service</text>
+
+<!-- A: WS server -->
+<rect class="bx" x="350" y="80" width="180" height="90" rx="6"/>
+<text class="t" x="362" y="104">WebSocket server</text>
+<text class="s" x="362" y="126">Python asyncio</text>
+<text class="s" x="362" y="146">burst controller</text>
+<text class="s" x="362" y="162">latest-frame buffer</text>
+
+<!-- B: interface -->
+<rect class="bx" x="570" y="80" width="200" height="90" rx="6"/>
+<text class="t" x="582" y="104">Detector.infer(jpeg)</text>
+<text class="s" x="582" y="126">one interface, two backends</text>
+<text class="s" x="582" y="146">chosen by config flag</text>
+<line class="ln" x1="530" y1="125" x2="568" y2="125" marker-end="url(#ar)"/>
+
+<!-- C: C++ core -->
+<rect class="hl" x="570" y="200" width="200" height="150" rx="6"/>
+<text class="t" x="582" y="224">C++ core (pybind11)</text>
+<text class="s" x="582" y="248">1 · JPEG decode, libjpeg-turbo</text>
+<text class="s" x="582" y="270">2 · letterbox 640×640 RGB</text>
+<text class="s" x="582" y="292">3 · HailoRT async infer</text>
+<text class="s" x="582" y="314">4 · YOLO26 decode (NMS-free)</text>
+<text class="la" x="582" y="338">primary</text>
+<line class="ln" x1="670" y1="170" x2="670" y2="198" marker-end="url(#ar)"/>
+
+<!-- D: Python backup -->
+<rect class="bx dash" x="350" y="230" width="180" height="80" rx="6" style="stroke:currentColor;stroke-dasharray:5 4"/>
+<text class="t" x="362" y="254">Python backend</text>
+<text class="s" x="362" y="274">hailo_platform API</text>
+<text class="s" x="362" y="294">backup, same output</text>
+<polyline class="ln dash" points="590,170 590,190 440,190 440,228" marker-end="url(#ar)"/>
+<text class="l" x="450" y="184">fallback</text>
+
+<!-- E: Hailo -->
+<rect class="hl" x="570" y="395" width="200" height="85" rx="6"/>
+<text class="t" x="582" y="420">AI HAT+ 2 · Hailo-10H</text>
+<text class="s" x="582" y="442">yolo26n.hef (Model Zoo)</text>
+<text class="s" x="582" y="462">38.6 mAP · ~234 fps</text>
+<line class="ln" x1="670" y1="350" x2="670" y2="393" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<text class="l" x="678" y="377">PCIe</text>
+<polyline class="ln dash" points="440,310 440,440 568,440" marker-end="url(#ar)"/>
+
+<!-- F: postprocess -->
+<rect class="bx" x="810" y="200" width="170" height="150" rx="6"/>
+<text class="t" x="822" y="224">Postprocess</text>
+<text class="s" x="822" y="248">conf ≥ 0.4</text>
+<text class="s" x="822" y="268">class allow-list (person)</text>
+<text class="s" x="822" y="288">ByteTrack IDs</text>
+<text class="s" x="822" y="308">3-of-5 confirmation</text>
+<text class="s" x="822" y="328">30 s event cooldown</text>
+<line class="ln" x1="770" y1="275" x2="808" y2="275" marker-end="url(#ar)"/>
+<text class="l" x="774" y="268">dets</text>
+
+<!-- feedback loop -->
+<polyline class="ln ac dash" points="895,200 895,62 440,62 440,78" marker-end="url(#aa)"/>
+<text class="la" x="560" y="56">track alive → extend (cap 30 s) · none for 2 s → sleep</text>
+
+<!-- outputs bus -->
+<line class="ln" x1="980" y1="275" x2="995" y2="275"/>
+<line class="ln" x1="995" y1="110" x2="995" y2="275"/>
+<line class="ln" x1="995" y1="110" x2="1008" y2="110" marker-end="url(#ar)"/>
+<line class="ln" x1="995" y1="190" x2="1008" y2="190" marker-end="url(#ar)"/>
+<line class="ln" x1="995" y1="270" x2="1008" y2="270" marker-end="url(#ar)"/>
+
+<rect class="bx" x="1010" y="80" width="160" height="60" rx="6"/>
+<text class="t" x="1022" y="104">Mosquitto MQTT</text>
+<text class="s" x="1022" y="124">time, class, conf, track_id</text>
+<rect class="bx" x="1010" y="160" width="160" height="60" rx="6"/>
+<text class="t" x="1022" y="184">SQLite</text>
+<text class="s" x="1022" y="204">events, tracks, boxes</text>
+<rect class="bx" x="1010" y="240" width="160" height="70" rx="6"/>
+<text class="t" x="1022" y="264">USB SSD</text>
+<text class="s" x="1022" y="284">best frame per track</text>
+<text class="s" x="1022" y="302">raw JPEG · deleted at 48 h</text>
+
+<rect class="hl" x="1010" y="340" width="160" height="70" rx="6"/>
+<text class="t" x="1022" y="364">FastAPI</text>
+<text class="s" x="1022" y="384">REST history + SSE live</text>
+<text class="s" x="1022" y="402">48 h cleanup · OTA files</text>
+<polyline class="ln ac dash" points="1030,410 1030,515 120,515 120,422" marker-end="url(#aa)"/>
+<text class="la" x="140" y="537">pull OTA before sleep: version check → firmware.bin (first flash via ESP32-CAM-MB over USB)</text>
+<line class="ln" x1="1090" y1="310" x2="1090" y2="338" marker-end="url(#ar)"/>
+<text class="l" x="1098" y="329">reads</text>
+
+<!-- browser -->
+<rect class="bx" x="1010" y="530" width="160" height="60" rx="6"/>
+<text class="t" x="1022" y="554">HTML dashboard</text>
+<text class="s" x="1022" y="574">boxes drawn client-side</text>
+<line class="ln" x1="1090" y1="410" x2="1090" y2="528" marker-end="url(#ar)"/>
+<text class="l" x="1098" y="470">REST + SSE</text>
+</svg>
+<figcaption>Solid arrows are the data path. Dashed blue arrows are control: the loop that keeps the camera awake only while a confirmed track exists, and the pull-OTA path the camera checks after each burst, so updates never delay a detection. The C++ core is a pybind11 module loaded into the same Python process, so switching to the Python backend is a config flag, not a redeploy.</figcaption>
+</figure>
+
+<h2>2. One event, start to finish</h2>
+<div class="steps">
+<div class="row"><b>0 s</b><div class="bar">PIR fires, ESP32 wakes from deep sleep and powers the camera up</div></div>
+<div class="row"><b>~0.5 s</b><div class="bar">Wi-Fi joins with static IP on a fixed channel, WebSocket opens to the Pi</div></div>
+<div class="row"><b>~0.7 s</b><div class="bar">First 2–3 frames discarded while auto-exposure settles, then frames stream</div></div>
+<div class="row"><b>~0.1 s / frame</b><div class="bar">Decode, Hailo inference, tracking; 3 of 5 frames with a person confirms the event</div></div>
+<div class="row"><b>while tracked</b><div class="bar">Pi sends extend; event JSON goes to MQTT, best frame to SSD, rows to SQLite</div></div>
+<div class="row"><b>2 s empty</b><div class="bar">Pi sends sleep (or 30 s cap hits); ESP checks firmware version, pulls OTA if newer, powers camera down and deep-sleeps</div></div>
+</div>
+
+<h2>3. Decision summary</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Step</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Use case</td>
+<td>One camera for now, battery powered. Person first; more classes later via config.</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Capture</td>
+<td>VGA 640×480, JPEG quality 10–12, <code>fb_count=2</code> in PSRAM, <code>GRAB_LATEST</code>, discard the first frames after wake.</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Transport</td>
+<td>WebSocket push. Binary frames carry a small header plus the raw JPEG.</td>
+</tr>
+<tr>
+<td>2a</td>
+<td>Frame format</td>
+<td>Header holds cam_id, seq, timestamp, RSSI and battery voltage (~16–20 B), followed by the JPEG. No base64.</td>
+</tr>
+<tr>
+<td>2b</td>
+<td>Flow control</td>
+<td>Free-run. The Pi keeps only the latest frame per camera.</td>
+</tr>
+<tr>
+<td>2c</td>
+<td>Control channel</td>
+<td>The same socket in reverse, carrying JSON commands: <code>extend</code>, <code>sleep</code>, <code>config</code>.</td>
+</tr>
+<tr>
+<td>2d</td>
+<td>Pi server</td>
+<td>Python asyncio in the same process as inference.</td>
+</tr>
+<tr>
+<td>2e</td>
+<td>Discovery/security</td>
+<td>Fixed Pi IP or mDNS, auto-reconnect with backoff, plain <code>ws://</code> on the LAN.</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Network</td>
+<td>Existing home router, static IP, fixed Wi-Fi channel/BSSID.</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Power mode</td>
+<td>PIR wake + WebSocket burst + deep sleep. The Pi can extend the burst up to 30 s.</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Preprocessing</td>
+<td>Letterbox to 640×640 RGB uint8. Normalization is inside the HEF.</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Model</td>
+<td>YOLO26n, the pre-compiled <code>hailo10h</code> HEF from the Hailo Model Zoo.</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Runtime</td>
+<td>HailoRT C++ primary, HailoRT Python API as backup.</td>
+</tr>
+<tr>
+<td>7b</td>
+<td>Process layout</td>
+<td>Python orchestration with the C++ detector core via pybind11, both behind one <code>Detector.infer()</code> interface.</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Postprocessing</td>
+<td>conf ≥ 0.4, class allow-list, ByteTrack, 3-of-5 confirmation, 30 s cooldown, burst extend/sleep.</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Outputs</td>
+<td>MQTT JSON events, SQLite metadata, best frame per track as raw JPEG on a USB SSD, 48 h retention, no alerts for now.</td>
+</tr>
+<tr>
+<td>9b</td>
+<td>Viewing</td>
+<td>HTML dashboard on FastAPI with REST history and SSE live events. Boxes are drawn client-side.</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Power/ops</td>
+<td>18650 with a low-Iq regulator, camera PWDN in sleep, battery ADC reading. Pi on the 27 W PSU with the active cooler, systemd.</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Firmware</td>
+<td>ESP-IDF with Arduino as a component, PlatformIO. First flash via ESP32-CAM-MB, then pull-OTA with A/B slots and rollback.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2>4. Step-by-step details, options and rationale</h2>
+<h3>Step 0 — Use case</h3>
+<ul>
+<li><strong>Cameras:</strong> one now. The design scales by cam_id (see Step 10).</li>
+<li><strong>Power:</strong> battery. This is the constraint that drives Steps 2, 4 and 11.</li>
+<li><strong>Classes:</strong> person at first. The model is COCO-80, so adding classes is a config change to the allow-list. Classes outside COCO need fine-tuning (see Step 6).</li>
+</ul>
+<h3>Step 1 — Capture on the ESP32-CAM</h3>
+<p>The OV2640 has hardware JPEG and no H.264.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>VGA 640×480 ✅</strong></td>
+<td>~15–25 fps and close to the 640×640 model input</td>
+</tr>
+<tr>
+<td>SVGA 800×600</td>
+<td>~10–15 fps, more Wi-Fi load, then downscaled anyway</td>
+</tr>
+<tr>
+<td>UXGA 1600×1200</td>
+<td>Only a few fps</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Settings:</strong> JPEG quality 10–12, <code>fb_count=2</code> (PSRAM), <code>CAMERA_GRAB_LATEST</code>.</li>
+<li><strong>After wake:</strong> discard 2–3 frames while auto-exposure and white balance settle.</li>
+</ul>
+<h3>Step 2 — Transport ESP32 → Pi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Firmware effort</th>
+<th>Latency</th>
+<th>Multi-cam</th>
+<th>Power</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MJPEG over HTTP</td>
+<td>None (stock)</td>
+<td>~100–200 ms</td>
+<td>Pi pulls N URLs</td>
+<td>Always on</td>
+<td>Easiest, pull model, no metadata</td>
+</tr>
+<tr>
+<td>RTSP (MJPEG in RTP)</td>
+<td>Medium</td>
+<td>~150–300 ms</td>
+<td>NVR-friendly</td>
+<td>Always on</td>
+<td>Best for Frigate/NVR, still MJPEG</td>
+</tr>
+<tr>
+<td><strong>WebSocket push ✅</strong></td>
+<td>Medium</td>
+<td>~80–150 ms</td>
+<td>Best (cameras register)</td>
+<td>Works with bursts</td>
+<td>Metadata and reverse control on one socket</td>
+</tr>
+<tr>
+<td>Event snapshots (MQTT/POST)</td>
+<td>Low</td>
+<td>Seconds</td>
+<td>Best</td>
+<td>Lowest</td>
+<td>Misses inter-trigger events, no tracking</td>
+</tr>
+<tr>
+<td>UDP JPEG chunks</td>
+<td>Medium</td>
+<td>Lowest</td>
+<td>OK</td>
+<td>Always on</td>
+<td>Custom loss handling</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Why WebSocket:</strong>
+- The camera connects to the Pi, so there's no IP management on the Pi side.
+- Metadata (cam_id, battery, RSSI) rides with every frame.
+- The reverse channel carries <code>extend</code>/<code>sleep</code>, which is what makes burst mode work.</p>
+<p><strong>Sub-decisions:</strong>
+- <strong>2a Frame format:</strong> binary message = fixed header + raw JPEG.
+  - Rejected: JSON + base64, which costs +33 % bandwidth.
+- <strong>2b Flow control:</strong> free-run, with the Pi keeping the latest frame only, for the lowest latency.
+  - Rejected: ack-per-frame (adds a round trip per frame).
+  - Deferred: Pi-commanded FPS, useful once there are many cameras.
+- <strong>2c Control:</strong> the same socket, Pi → ESP JSON.
+  - MQTT is kept for results and events only.
+- <strong>2d Server:</strong> Python asyncio (<code>websockets</code> or FastAPI) in the inference process.
+  - Rejected: a separate ingest service over ZeroMQ, overkill for one camera.
+- <strong>2e Discovery/security:</strong>
+  - Fixed IP or mDNS, with reconnect backoff.
+  - <code>ws://</code> on an isolated LAN. <code>wss://</code> only if the traffic crosses untrusted networks, because TLS costs ESP32 RAM and fps.</p>
+<p><strong>Zigbee: not for images.</strong>
+- <strong>Bandwidth:</strong> 802.15.4 gives 250 kbps nominal and ~20–100 kbps in practice, with ~80 B payloads. One ~30 KB JPEG needs 300+ packets and seconds of airtime.
+- <strong>Hardware:</strong> the ESP32-CAM's ESP32 has no 802.15.4 radio. You'd need an ESP32-C6 or H2.
+- <strong>Where Zigbee fits:</strong>
+  - The sensor/actuator layer: PIR or door sensors that wake cameras, lights and sirens.
+  - On the Pi: a Zigbee USB coordinator + Zigbee2MQTT → the same Mosquitto bus.</p>
+<h3>Step 3 — Network topology</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Existing router, static IP / mDNS ✅</strong></td>
+<td>Simplest for prototyping</td>
+</tr>
+<tr>
+<td>Pi as its own Wi-Fi AP</td>
+<td>Isolated, deterministic; prefer a USB dongle over the onboard radio</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>2.4 GHz airtime is the real limit, about 4–6 Mbps per VGA stream.</li>
+<li>A fixed channel and BSSID cut the Wi-Fi join time.</li>
+</ul>
+<h3>Step 4 — Power mode (battery)</h3>
+<p><strong>Budget:</strong>
+- Streaming VGA draws ~180–300 mA at 5 V (~1–1.5 W). One 18650 (~3000 mAh) lasts only ~8–10 h of continuous streaming.
+- The stock board's AMS1117 regulator and the camera draw several mA even in deep sleep.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Battery life</th>
+<th>Trade-off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Continuous WebSocket</td>
+<td>~8–10 h</td>
+<td>Simple, but not viable on battery</td>
+</tr>
+<tr>
+<td><strong>PIR wake + WebSocket burst + deep sleep ✅</strong></td>
+<td>Weeks to months (event-dependent)</td>
+<td>~1–2 s wake-to-first-frame</td>
+</tr>
+<tr>
+<td>Timed snapshots</td>
+<td>Predictable</td>
+<td>Misses events</td>
+</tr>
+<tr>
+<td>Solar + battery continuous</td>
+<td>Indefinite</td>
+<td>Extra hardware</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Implementation notes:</strong>
+- AM312 PIR (~15 µA) on GPIO13 as the ext0 wake source.
+- Camera PWDN during sleep, and a low-Iq regulator instead of the AMS1117.</p>
+<h3>Step 5 — Ingestion, decoding, preprocessing</h3>
+<ul>
+<li><strong>JPEG decode:</strong> on the CPU with libjpeg-turbo, inside the C++ core. The Pi 5 has no hardware JPEG decoder, and VGA decode is cheap (~a few ms).</li>
+<li><strong>Preprocessing:</strong> letterbox to 640×640 RGB uint8. Mean/std normalization is fused into the HEF.</li>
+<li><strong>Buffer:</strong> latest-frame only. Stale frames are dropped.</li>
+</ul>
+<h3>Step 6 — Model (Hailo-10H)</h3>
+<p><strong>Stack facts:</strong>
+- Install <code>hailo-h10-all</code> on Raspberry Pi OS Trixie. It <strong>cannot co-exist</strong> with <code>hailo-all</code> (the Hailo-8/8L stack).
+- Hailo-8 HEFs do not run on the 10H; everything must target <code>hailo10h</code>.
+- Hailo Model Zoo <code>master</code> targets Hailo-10/15 (DFC / HailoRT 5.x). The v2.x branch is Hailo-8.</p>
+<p><strong>Hailo-10H Model Zoo, COCO, 640×640:</strong></p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th>HW mAP</th>
+<th>FPS (batch 1)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>yolo26n ✅</strong></td>
+<td><strong>38.6</strong></td>
+<td><strong>234</strong></td>
+</tr>
+<tr>
+<td>yolo26s / m</td>
+<td>45.7 / 50.9</td>
+<td>125 / 59</td>
+</tr>
+<tr>
+<td>yolov11s / m</td>
+<td>45.4 / 50.0</td>
+<td>142 / 71</td>
+</tr>
+<tr>
+<td>yolov8s / m</td>
+<td>44.1 / 49.3</td>
+<td>178 / 76</td>
+</tr>
+<tr>
+<td>yolo26s_768_576 (4:3)</td>
+<td>46.5</td>
+<td>108</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Chosen:</strong> YOLO26n as the pre-compiled HEF, so there's no compile step to start.</p>
+<p><strong>Caveats:</strong>
+- YOLO26 is NMS-free. hailo-apps examples lagged on Hailo-10H postprocessing for YOLO26, so we decode outputs ourselves (confidence threshold + top-k), which is cheap.
+- "n" is weaker on small or distant people. If recall suffers, upgrade to yolo26s with no other change.</p>
+<p><strong>Custom classes later:</strong>
+- Ultralytics <code>format="hailo"</code>, <code>name="hailo10h"</code>. This needs x86-64 Linux, Hailo DFC 5.x and 16–32 GB RAM. Ultralytics Platform's managed export is an alternative.
+- Calibrate with 1,024+ images from the actual ESP32-CAM. Saving the best frames from day one builds this dataset.</p>
+<h3>Step 7 — Inference runtime</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Pros</th>
+<th>Cons</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>HailoRT C++ ✅ primary</strong></td>
+<td>Max performance, lowest overhead</td>
+<td>More dev time</td>
+</tr>
+<tr>
+<td><strong>HailoRT Python API (backup)</strong></td>
+<td>Fast to write, full control</td>
+<td>Python overhead</td>
+</tr>
+<tr>
+<td>hailo-apps GStreamer</td>
+<td>Optimized pipeline, overlays</td>
+<td>Needs an appsrc bridge; YOLO26 10H postproc uncertain</td>
+</tr>
+<tr>
+<td>Frigate</td>
+<td>Turnkey NVR</td>
+<td>Expects RTSP/continuous; doesn't fit bursts</td>
+</tr>
+<tr>
+<td>rpicam-apps</td>
+<td>—</td>
+<td>CSI cameras only, not applicable</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>7b — Process layout</strong></p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A. All-C++ binary</td>
+<td>Fastest; Python backup would be a full second implementation</td>
+</tr>
+<tr>
+<td><strong>B. C++ core via pybind11, Python orchestration ✅</strong></td>
+<td>Heavy path in C++, true drop-in Python backup via one <code>Detector.infer(jpeg) → detections</code> interface</td>
+</tr>
+<tr>
+<td>C. Python ingest + C++ service over ZeroMQ/shm</td>
+<td>Crash isolation, overkill for one camera</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Step 8 — Postprocessing and tracking</h3>
+<ul>
+<li><strong>Decode:</strong> conf ≥ 0.4 (tune per scene) and a <strong>class allow-list in config</strong> (<code>[person]</code> now).</li>
+<li><strong>Tracking: ByteTrack.</strong></li>
+<li>It needs no ReID model, is very cheap and has C++ ports.</li>
+<li>Rejected: no tracking (no counts or identity), and BoT-SORT/DeepSORT (heavier ReID, only useful in crowds).</li>
+<li><strong>Confirmation:</strong> an event fires when the class appears in 3 of the last 5 frames. This suppresses OV2640 noise false positives.</li>
+<li><strong>Cooldown:</strong> 30 s between repeated alerts for the same scene.</li>
+<li><strong>Optional later:</strong> ROI polygon or line crossing.</li>
+<li><strong>Burst control:</strong></li>
+<li>While a confirmed track is alive, the Pi sends <code>extend</code>, with a 30 s hard cap.</li>
+<li>After ~2 s without detections, it sends <code>sleep</code>.</li>
+</ul>
+<h3>Step 9 — Outputs, storage, viewing</h3>
+<p><strong>MQTT:</strong>
+- Mosquitto runs on the Pi.
+- Event JSON: <code>{time, cam_id, class, conf, track_id}</code>.
+- Alerts (ntfy/Telegram) are deferred.</p>
+<p><strong>Frames:</strong>
+- Only the <strong>best frame per track</strong> (highest confidence) is kept, as a <strong>raw JPEG</strong>.
+- Boxes are stored in SQLite and drawn by the dashboard. This keeps clean images for future training.</p>
+<p><strong>Storage:</strong>
+- USB SSD, chosen over the SD card for reliability under many small writes.
+- The AI HAT+ 2 occupies PCIe, so NVMe would need a PCIe switch.</p>
+<p><strong>Metadata:</strong> SQLite tables for events, tracks and boxes.</p>
+<p><strong>Retention:</strong> a 48 h cleanup task deletes JPEG files <em>and</em> their SQLite rows.</p>
+<p><strong>Dashboard:</strong>
+- A FastAPI backend serves the HTML dashboard, REST endpoints for history and images, and <strong>SSE</strong> for live events.
+- Live view exists only during bursts.</p>
+<h3>Step 10 — Power, latency, robustness, scaling</h3>
+<p><strong>ESP power:</strong>
+- 18650 with a low-quiescent regulator, the PIR wake and camera PWDN.
+- Battery voltage from the ADC goes in every frame header and is shown on the dashboard.</p>
+<p><strong>Pi power:</strong> the official 27 W USB-C PSU plus the active cooler.</p>
+<p><strong>Latency:</strong>
+- Wake to first detection is ~1.5–2.5 s, dominated by the Wi-Fi join. Static IP + fixed channel/BSSID bring the join to ~0.3–0.5 s.
+- In steady state, each frame takes ~100 ms end to end.
+- Budget: capture+encode 30–50 ms, Wi-Fi 10–50 ms, decode ~5 ms, Hailo ~5 ms.</p>
+<p><strong>Robustness:</strong>
+- Pi: a systemd service with auto-restart.
+- ESP: a task watchdog, reconnect with exponential backoff, and brownout-safe power.</p>
+<p><strong>Scaling:</strong>
+- cam_id is already in the header, and YOLO26n runs at ~234 fps on the 10H.
+- Adding cameras means more sockets and a round-robin scheduler. Wi-Fi airtime is the first bottleneck, then CPU JPEG decode.</p>
+<h3>Step 11 — Firmware and flashing</h3>
+<p><strong>Framework:</strong></p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Arduino core</td>
+<td>Fastest start; less control over power and Wi-Fi</td>
+</tr>
+<tr>
+<td>ESP-IDF</td>
+<td>Full control (power, PSRAM, fast Wi-Fi join, <code>esp_websocket_client</code>, OTA partitions); steeper learning curve</td>
+</tr>
+<tr>
+<td><strong>ESP-IDF + Arduino as a component ✅</strong></td>
+<td>IDF control plus Arduino libraries where handy</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Build tooling:</strong>
+- <strong>PlatformIO ✅</strong> (VS Code), for reproducible builds and pinned libraries.
+- Alternatives: <code>idf.py</code>, or the Arduino IDE (fine for tests only).</p>
+<p><strong>First flash:</strong>
+- Over USB serial through an <strong>ESP32-CAM-MB</strong> adapter. The board has no USB.
+- With an FTDI adapter instead, pull GPIO0 low for boot mode.</p>
+<p><strong>Updates:</strong>
+- <strong>Pull-OTA ✅.</strong> After each burst and before sleeping, the ESP checks a version file on the Pi's FastAPI server and downloads <code>firmware.bin</code> if it's newer.
+- Push-OTA (ArduinoOTA/espota) is rejected because the board is usually asleep.
+- The partition table has two app slots (A/B) with rollback if the new image fails to boot.
+- The check happens <strong>after</strong> the burst, so an update never delays a detection.</p>
+<hr />
+<h2>5. Bill of materials</h2>
+<p><strong>Camera node</strong>
+- ESP32-CAM (AI-Thinker, with PSRAM)
+- ESP32-CAM-MB programmer
+- AM312 PIR
+- 18650 cell + holder
+- Charge/protection board
+- Low-Iq regulator
+- ADC voltage divider</p>
+<p><strong>Pi node</strong>
+- Raspberry Pi 5 16 GB
+- AI HAT+ 2 (Hailo-10H)
+- Active cooler
+- 27 W PSU
+- USB SSD
+- MicroSD with Pi OS Trixie (64-bit)</p>
+<p><strong>Optional</strong>
+- Zigbee USB coordinator, for a sensor/actuator layer via Zigbee2MQTT</p>
+<hr />
+<h2>6. Open items / next steps</h2>
+<ol>
+<li>Define the binary frame-header layout and the JSON control-message schema.</li>
+<li>Define the MQTT topic tree and the event JSON schema.</li>
+<li>Define the SQLite schema (events, tracks, boxes) and the FastAPI endpoints.</li>
+<li>Bring up the Pi with <code>hailo-h10-all</code>, run <code>yolo26n.hef</code> and validate the YOLO26 output decode.</li>
+<li>Write the ESP firmware skeleton: wake, Wi-Fi fast join, WebSocket burst, sleep and OTA.</li>
+<li>Measure real battery life and wake-to-detection latency, then tune.</li>
+</ol>
+<h2>7. References</h2>
+<ul>
+<li><a href="https://raspberrypi.com/documentation/computers/ai.html">Raspberry Pi AI software docs</a></li>
+<li><a href="https://github.com/hailo-ai/hailo_model_zoo">Hailo Model Zoo</a>, including the <a href="https://github.com/hailo-ai/hailo_model_zoo/blob/master/docs/public_models/HAILO10H/HAILO10H_object_detection.rst">Hailo-10H object detection list</a></li>
+<li><a href="https://docs.ultralytics.com/integrations/hailo">Ultralytics Hailo export</a></li>
+<li><a href="https://community.hailo.ai/t/hailo-apps-object-detection-yolo26-doesnt-work-with-hailo-10h/19306">Hailo forum: YOLO26 on Hailo-10H in hailo-apps</a></li>
+<li><a href="https://github.com/blakeblackshear/frigate/discussions/21667">Frigate + Hailo-10H discussion</a></li>
+</ul>
+</main>
+</body></html>
