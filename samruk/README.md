@@ -1,4 +1,6 @@
-# Bayterek Vision: Edge Object Detection and Face Recognition
+# Samruk 
+
+## Edge Object Detection and Face Recognition
 
 The system runs real-time object detection and face recognition on a **battery-powered ESP32-CAM** and a **Raspberry Pi 5 with the AI HAT+ 2 (Hailo-10H)**.
 
